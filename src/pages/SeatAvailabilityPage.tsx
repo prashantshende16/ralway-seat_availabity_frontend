@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { CalendarDays, Info, Train as TrainIcon } from 'lucide-react';
+import { CalendarDays, Info, Search, Train as TrainIcon } from 'lucide-react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { RefreshControl } from '../components/RefreshControl';
 import { StatusBadge } from '../components/StatusBadge';
@@ -17,20 +17,118 @@ import { formatCurrency, formatTimestamp, todayPlusDays } from '../utils/formatt
 import { QUOTA_LABELS } from '../utils/status';
 
 const QUOTAS: SupportedQuota[] = ['GN', 'TQ', 'SS', 'LD'];
+const STORAGE_KEY = 'railpulse_saved_availability_fields';
+
+interface SavedAvailabilityFields {
+  trainNumber: string;
+  fromStation: string;
+  toStation: string;
+  journeyDate: string;
+  selectedClass: string;
+  quota: SupportedQuota;
+}
+
+function loadSavedFields(): SavedAvailabilityFields | null {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    return raw ? (JSON.parse(raw) as SavedAvailabilityFields) : null;
+  } catch {
+    return null;
+  }
+}
 
 export const SeatAvailabilityPage: React.FC = () => {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const { data: userPrefs } = useSettingsQuery();
 
-  const [trainNumber, setTrainNumber] = useState(searchParams.get('train') || '12656');
-  const [fromStation, setFromStation] = useState(searchParams.get('from') || 'BSL');
-  const [toStation, setToStation] = useState(searchParams.get('to') || 'ADI');
-  const [journeyDate, setJourneyDate] = useState(searchParams.get('date') || todayPlusDays(5));
-  const [selectedClass, setSelectedClass] = useState(searchParams.get('class') || '3A');
-  const [quota, setQuota] = useState<SupportedQuota>(
-    (searchParams.get('quota') as SupportedQuota) || 'GN'
+  const hasUrlParams = Boolean(
+    searchParams.get('train') && searchParams.get('from') && searchParams.get('to')
   );
+  const saved = !hasUrlParams ? loadSavedFields() : null;
+
+  const [trainNumber, setTrainNumber] = useState(
+    searchParams.get('train') || saved?.trainNumber || ''
+  );
+  const [fromStation, setFromStation] = useState(
+    searchParams.get('from') || saved?.fromStation || ''
+  );
+  const [toStation, setToStation] = useState(
+    searchParams.get('to') || saved?.toStation || ''
+  );
+  const [journeyDate, setJourneyDate] = useState(
+    searchParams.get('date') || saved?.journeyDate || todayPlusDays(5)
+  );
+  const [selectedClass, setSelectedClass] = useState(
+    searchParams.get('class') || saved?.selectedClass || '3A'
+  );
+  const [quota, setQuota] = useState<SupportedQuota>(
+    (searchParams.get('quota') as SupportedQuota) || saved?.quota || 'GN'
+  );
+  const [saveFields, setSaveFields] = useState<boolean>(Boolean(saved));
+
+  const [submittedQuery, setSubmittedQuery] = useState<SavedAvailabilityFields | null>(
+    hasUrlParams
+      ? {
+          trainNumber: searchParams.get('train') || '',
+          fromStation: searchParams.get('from') || '',
+          toStation: searchParams.get('to') || '',
+          journeyDate: searchParams.get('date') || todayPlusDays(5),
+          selectedClass: searchParams.get('class') || '3A',
+          quota: (searchParams.get('quota') as SupportedQuota) || 'GN',
+        }
+      : null
+  );
+
+  const markModified = () => {
+    if (saveFields) setSaveFields(false);
+  };
+
+  const handleToggleSave = (checked: boolean) => {
+    setSaveFields(checked);
+    if (checked) {
+      localStorage.setItem(
+        STORAGE_KEY,
+        JSON.stringify({
+          trainNumber: trainNumber.trim(),
+          fromStation: fromStation.trim().toUpperCase(),
+          toStation: toStation.trim().toUpperCase(),
+          journeyDate,
+          selectedClass,
+          quota,
+        })
+      );
+    } else {
+      localStorage.removeItem(STORAGE_KEY);
+    }
+  };
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const payload: SavedAvailabilityFields = {
+      trainNumber: trainNumber.trim(),
+      fromStation: fromStation.trim().toUpperCase(),
+      toStation: toStation.trim().toUpperCase(),
+      journeyDate,
+      selectedClass,
+      quota,
+    };
+    if (!payload.trainNumber || !payload.fromStation || !payload.toStation || !payload.journeyDate) {
+      return;
+    }
+    if (saveFields) {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
+    }
+    setSubmittedQuery(payload);
+    setSearchParams({
+      train: payload.trainNumber,
+      from: payload.fromStation,
+      to: payload.toStation,
+      date: payload.journeyDate,
+      class: payload.selectedClass,
+      quota: payload.quota,
+    });
+  };
 
   const [autoRefreshEnabled, setAutoRefreshEnabled] = useState(false);
   const [intervalSeconds, setIntervalSeconds] = useState(60);
@@ -44,11 +142,13 @@ export const SeatAvailabilityPage: React.FC = () => {
   }, [userPrefs]);
 
   const { data: supportedClasses } = useAvailableClasses({
-    train_number: trainNumber,
-    from: fromStation,
-    to: toStation,
-    date: journeyDate,
-    enabled: Boolean(trainNumber && fromStation && toStation),
+    train_number: submittedQuery?.trainNumber || '',
+    from: submittedQuery?.fromStation || '',
+    to: submittedQuery?.toStation || '',
+    date: submittedQuery?.journeyDate || '',
+    enabled: Boolean(
+      submittedQuery?.trainNumber && submittedQuery?.fromStation && submittedQuery?.toStation
+    ),
   });
 
   const classesToDisplay =
@@ -59,6 +159,7 @@ export const SeatAvailabilityPage: React.FC = () => {
   useEffect(() => {
     if (supportedClasses && supportedClasses.length > 0 && !supportedClasses.includes(selectedClass)) {
       setSelectedClass(supportedClasses[0]);
+      setSubmittedQuery((prev) => (prev ? { ...prev, selectedClass: supportedClasses[0] } : prev));
     }
   }, [supportedClasses, selectedClass]);
 
@@ -68,21 +169,29 @@ export const SeatAvailabilityPage: React.FC = () => {
     error,
     refetch,
   } = useSeatAvailability({
-    train_number: trainNumber,
-    from: fromStation,
-    to: toStation,
-    date: journeyDate,
-    class: selectedClass,
-    quota,
-    enabled: Boolean(trainNumber && fromStation && toStation && journeyDate && selectedClass),
+    train_number: submittedQuery?.trainNumber || '',
+    from: submittedQuery?.fromStation || '',
+    to: submittedQuery?.toStation || '',
+    date: submittedQuery?.journeyDate || '',
+    class: submittedQuery?.selectedClass || selectedClass,
+    quota: submittedQuery?.quota || quota,
+    enabled: Boolean(
+      submittedQuery?.trainNumber &&
+        submittedQuery?.fromStation &&
+        submittedQuery?.toStation &&
+        submittedQuery?.journeyDate &&
+        submittedQuery?.selectedClass
+    ),
   });
 
   const { data: fareEstimate } = useFareEstimate({
-    train_number: trainNumber,
-    from: fromStation,
-    to: toStation,
-    quota,
-    enabled: Boolean(trainNumber && fromStation && toStation),
+    train_number: submittedQuery?.trainNumber || '',
+    from: submittedQuery?.fromStation || '',
+    to: submittedQuery?.toStation || '',
+    quota: submittedQuery?.quota || quota,
+    enabled: Boolean(
+      submittedQuery?.trainNumber && submittedQuery?.fromStation && submittedQuery?.toStation
+    ),
   });
 
   const rateLimitRetryAfter =
@@ -154,81 +263,123 @@ export const SeatAvailabilityPage: React.FC = () => {
 
       {/* Query Selector Bar */}
       <Card className="p-4">
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
-          <div>
-            <label className="block text-xs font-semibold uppercase text-slate-500 mb-1">
-              Train Number
-            </label>
-            <input
-              type="text"
-              value={trainNumber}
-              onChange={(e) => setTrainNumber(e.target.value)}
-              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-medium"
-            />
+        <form onSubmit={handleSubmit} className="space-y-3">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
+            <div>
+              <label className="block text-xs font-semibold uppercase text-slate-500 mb-1">
+                Train Number
+              </label>
+              <input
+                type="text"
+                placeholder="e.g. 12216"
+                value={trainNumber}
+                onChange={(e) => {
+                  setTrainNumber(e.target.value);
+                  markModified();
+                }}
+                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-medium"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold uppercase text-slate-500 mb-1">
+                From
+              </label>
+              <input
+                type="text"
+                placeholder="e.g. BDTS"
+                value={fromStation}
+                onChange={(e) => {
+                  setFromStation(e.target.value.toUpperCase());
+                  markModified();
+                }}
+                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-medium"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold uppercase text-slate-500 mb-1">
+                To
+              </label>
+              <input
+                type="text"
+                placeholder="e.g. JP"
+                value={toStation}
+                onChange={(e) => {
+                  setToStation(e.target.value.toUpperCase());
+                  markModified();
+                }}
+                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-medium"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold uppercase text-slate-500 mb-1">
+                Journey Date
+              </label>
+              <input
+                type="date"
+                value={journeyDate}
+                min={todayPlusDays(0)}
+                max={todayPlusDays(120)}
+                onChange={(e) => {
+                  setJourneyDate(e.target.value);
+                  markModified();
+                }}
+                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-medium"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold uppercase text-slate-500 mb-1">
+                Quota
+              </label>
+              <select
+                value={quota}
+                onChange={(e) => {
+                  const q = e.target.value as SupportedQuota;
+                  setQuota(q);
+                  markModified();
+                }}
+                className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-medium"
+              >
+                {QUOTAS.map((q) => (
+                  <option key={q} value={q}>
+                    {QUOTA_LABELS[q]}
+                  </option>
+                ))}
+              </select>
+            </div>
           </div>
-          <div>
-            <label className="block text-xs font-semibold uppercase text-slate-500 mb-1">
-              From
-            </label>
-            <input
-              type="text"
-              value={fromStation}
-              onChange={(e) => setFromStation(e.target.value.toUpperCase())}
-              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-medium"
-            />
+
+          <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+            <p className="flex items-center gap-1.5 text-xs text-slate-500">
+              <Info className="h-3.5 w-3.5" />
+              Supported quotas: GN, TQ, SS, LD (PT not supported).
+            </p>
+            <div className="flex flex-wrap items-center gap-4">
+              <label className="inline-flex items-center gap-2 text-xs font-medium text-slate-700 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={saveFields}
+                  onChange={(e) => handleToggleSave(e.target.checked)}
+                  className="h-4 w-4 rounded border-slate-300 text-navy-800 focus:ring-navy-600"
+                />
+                Save fields for next search
+              </label>
+              <Button
+                type="submit"
+                size="md"
+                disabled={
+                  isFetching ||
+                  !trainNumber.trim() ||
+                  !fromStation.trim() ||
+                  !toStation.trim() ||
+                  !journeyDate
+                }
+              >
+                <Search className="h-4 w-4" />
+                {isFetching ? 'Checking...' : 'Check Availability'}
+              </Button>
+            </div>
           </div>
-          <div>
-            <label className="block text-xs font-semibold uppercase text-slate-500 mb-1">
-              To
-            </label>
-            <input
-              type="text"
-              value={toStation}
-              onChange={(e) => setToStation(e.target.value.toUpperCase())}
-              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-medium"
-            />
-          </div>
-          <div>
-            <label className="block text-xs font-semibold uppercase text-slate-500 mb-1">
-              Journey Date
-            </label>
-            <input
-              type="date"
-              value={journeyDate}
-              min={todayPlusDays(0)}
-              max={todayPlusDays(120)}
-              onChange={(e) => {
-                setJourneyDate(e.target.value);
-                updateUrl({ date: e.target.value });
-              }}
-              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-medium"
-            />
-          </div>
-          <div>
-            <label className="block text-xs font-semibold uppercase text-slate-500 mb-1">
-              Quota
-            </label>
-            <select
-              value={quota}
-              onChange={(e) => {
-                const q = e.target.value as SupportedQuota;
-                setQuota(q);
-                updateUrl({ quota: q });
-              }}
-              className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-medium"
-            >
-              {QUOTAS.map((q) => (
-                <option key={q} value={q}>
-                  {QUOTA_LABELS[q]}
-                </option>
-              ))}
-            </select>
-          </div>
-        </div>
-        <p className="mt-2 flex items-center gap-1.5 text-xs text-slate-500">
-          <Info className="h-3.5 w-3.5" />
-          Supported RailCore quotas: GN, TQ, SS, LD. Premium Tatkal (PT) is not supported by this endpoint.
-        </p>
+        </form>
       </Card>
 
       {/* Supported Classes Tabs */}
@@ -242,6 +393,8 @@ export const SeatAvailabilityPage: React.FC = () => {
             type="button"
             onClick={() => {
               setSelectedClass(cls);
+              markModified();
+              setSubmittedQuery((prev) => (prev ? { ...prev, selectedClass: cls } : prev));
               updateUrl({ class: cls });
             }}
             className={`rounded-lg border px-4 py-2 text-sm font-bold transition-colors ${
