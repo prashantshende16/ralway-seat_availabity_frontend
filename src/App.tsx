@@ -1,5 +1,6 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { QueryClientProvider } from '@tanstack/react-query';
 import { BrowserRouter, Route, Routes } from 'react-router-dom';
+import { queryClient } from './lib/queryClient';
 import { AppLayout } from './layouts/AppLayout';
 import { AvailabilityCalendarPage } from './pages/AvailabilityCalendarPage';
 import { DashboardPage } from './pages/DashboardPage';
@@ -8,15 +9,6 @@ import { HistoryPage } from './pages/HistoryPage';
 import { SearchTrainsPage } from './pages/SearchTrainsPage';
 import { SeatAvailabilityPage } from './pages/SeatAvailabilityPage';
 import { SettingsPage } from './pages/SettingsPage';
-
-const queryClient = new QueryClient({
-  defaultOptions: {
-    queries: {
-      refetchOnWindowFocus: false,
-      retry: 1,
-    },
-  },
-});
 
 export function App() {
   return (

@@ -12,7 +12,8 @@ import {
   X,
 } from 'lucide-react';
 import { NavLink } from 'react-router-dom';
-import { useHealthQuery } from '../hooks/useRailwayQueries';
+import { useQuery } from '@tanstack/react-query';
+import { useHealthQuery, useUsageQuery } from '../hooks/useRailwayQueries';
 import { cn } from '../utils/formatters';
 
 const NAV_ITEMS = [
@@ -28,6 +29,15 @@ const NAV_ITEMS = [
 export const AppLayout: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [mobileOpen, setMobileOpen] = useState(false);
   const { data: health } = useHealthQuery();
+  const { data: usage } = useUsageQuery();
+  const { data: liveCredits } = useQuery<number | null>({
+    queryKey: ['credits_remaining'],
+    queryFn: () => null,
+    enabled: false,
+  });
+
+  const creditsRemaining =
+    liveCredits ?? usage?.summary.latest_credits_remaining ?? null;
 
   return (
     <div className="min-h-screen bg-slate-50 flex flex-col lg:flex-row">
@@ -36,6 +46,11 @@ export const AppLayout: React.FC<{ children: React.ReactNode }> = ({ children })
         <div className="flex items-center gap-2 font-bold text-base">
           <Train className="h-5 w-5 text-blue-300" />
           <span>RailPulse India</span>
+          {creditsRemaining !== null && (
+            <span className="ml-1 rounded-full bg-navy-800 px-2 py-0.5 text-[11px] font-semibold text-blue-100 border border-blue-700/40">
+              Credits: {creditsRemaining}
+            </span>
+          )}
         </div>
         <button
           type="button"
@@ -54,13 +69,24 @@ export const AppLayout: React.FC<{ children: React.ReactNode }> = ({ children })
           mobileOpen ? 'translate-x-0' : '-translate-x-full'
         )}
       >
-        <div className="hidden lg:flex items-center gap-2.5 px-5 py-5 border-b border-navy-800">
-          <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-blue-600 text-white">
-            <Train className="h-5 w-5" />
+        <div className="hidden lg:block px-5 py-5 border-b border-navy-800">
+          <div className="flex items-center gap-2.5">
+            <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-blue-600 text-white">
+              <Train className="h-5 w-5" />
+            </div>
+            <div>
+              <h1 className="text-base font-bold tracking-tight text-white">RailPulse India</h1>
+              <p className="text-[11px] text-blue-200">Powered by RailCore API</p>
+            </div>
           </div>
-          <div>
-            <h1 className="text-base font-bold tracking-tight text-white">RailPulse India</h1>
-            <p className="text-[11px] text-blue-200">Powered by RailCore API</p>
+          <div className="mt-3 inline-flex items-center gap-1.5 rounded-full bg-navy-800 px-2.5 py-1 text-[11px] font-medium text-blue-100 border border-blue-700/40">
+            <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
+            <span>
+              Credits Remaining:{' '}
+              <strong className="text-white">
+                {creditsRemaining !== null ? creditsRemaining : '—'}
+              </strong>
+            </span>
           </div>
         </div>
 

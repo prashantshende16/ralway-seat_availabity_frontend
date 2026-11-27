@@ -1,4 +1,5 @@
 import axios, { AxiosError } from 'axios';
+import { queryClient } from '../lib/queryClient';
 import type {
   ApiErrorDetail,
   ApiUsageDashboardResponse,
@@ -16,6 +17,15 @@ import type {
 const apiClient = axios.create({
   baseURL: import.meta.env.VITE_API_BASE_URL || '/api/v1',
   timeout: 25000,
+});
+
+apiClient.interceptors.response.use((response) => {
+  const remaining = response.data?.meta?.credits_remaining;
+  if (typeof remaining === 'number') {
+    queryClient.setQueryData<number>(['credits_remaining'], remaining);
+    void queryClient.invalidateQueries({ queryKey: ['usage'] });
+  }
+  return response;
 });
 
 export class ApiClientError extends Error {
